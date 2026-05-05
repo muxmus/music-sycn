@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Music Sync 管理</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --surface: #1a1a1a; --border: #2a2a2a;
+    --accent: #7c6af7; --accent2: #5fd4a8;
+    --text: #e8e8e8; --muted: #888; --danger: #e05c5c; --warn: #e0a84d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+
+  /* Header */
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.2rem; font-weight: 600; }
+  header .badge { background: var(--accent); color: #fff; border-radius: 999px; font-size: .7rem; padding: 2px 8px; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 24px; }
+  .tab { padding: 12px 20px; cursor: pointer; font-size: .9rem; color: var(--muted); border-bottom: 2px solid transparent; transition: .15s; user-select: none; }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  /* Content */
+  .content { padding: 24px; max-width: 900px; margin: 0 auto; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 12px; display: flex; align-items: flex-start; gap: 14px; }
+  .card-cover { width: 54px; height: 54px; border-radius: 6px; object-fit: cover; background: var(--border); flex-shrink: 0; }
+  .card-info { flex: 1; min-width: 0; }
+  .card-title { font-weight: 600; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-sub { font-size: .8rem; color: var(--muted); margin-top: 3px; }
+  .card-meta { font-size: .75rem; color: var(--muted); margin-top: 4px; }
+  .card-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+
+  /* Buttons */
+  button { border: none; border-radius: 6px; padding: 7px 14px; font-size: .82rem; cursor: pointer; font-family: inherit; transition: .15s; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #6a5ae0; }
+  .btn-success { background: #2a6b4f; color: #fff; }
+  .btn-success:hover { background: #235c43; }
+  .btn-danger { background: #5a2020; color: #e05c5c; }
+  .btn-danger:hover { background: #6e2222; }
+  .btn-warn { background: #5a3a10; color: var(--warn); }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Status badge */
+  .status { display: inline-block; font-size: .72rem; border-radius: 999px; padding: 2px 9px; font-weight: 600; }
+  .status-waiting  { background: #2a2a3a; color: var(--accent); }
+  .status-processing { background: #2a3a2a; color: var(--accent2); }
+  .status-uploading { background: #3a3020; color: var(--warn); }
+  .status-done     { background: #1a3a2a; color: #5fd4a8; }
+  .status-error    { background: #3a1a1a; color: var(--danger); }
+  .status-upload_failed { background: #3a1a1a; color: var(--danger); }
+
+  /* File pills */
+  .pill { display: inline-block; font-size: .7rem; border-radius: 4px; padding: 2px 7px; margin-right: 4px; }
+  .pill-ok  { background: #1a3a2a; color: #5fd4a8; }
+  .pill-no  { background: #2a2020; color: var(--danger); }
+
+  /* Upload area */
+  .upload-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .upload-row label { font-size: .78rem; color: var(--muted); }
+  .upload-row input[type=file] { display: none; }
+  .file-label { background: var(--border); color: var(--text); border-radius: 6px; padding: 5px 12px; font-size: .8rem; cursor: pointer; }
+  .file-label:hover { background: #333; }
+
+  /* Manual add form */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .form-group { display: flex; flex-direction: column; gap: 5px; }
+  .form-group label { font-size: .8rem; color: var(--muted); }
+  .form-group input { background: var(--border); border: 1px solid #333; border-radius: 6px; padding: 8px 10px; color: var(--text); font-size: .88rem; font-family: inherit; }
+  .form-group input:focus { outline: none; border-color: var(--accent); }
+
+  /* Toast */
+  #toast { position: fixed; bottom: 24px; right: 24px; background: #222; border: 1px solid var(--border); border-radius: 8px; padding: 12px 18px; font-size: .85rem; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 320px; }
+  #toast.show { opacity: 1; }
+  #toast.ok   { border-color: var(--accent2); color: var(--accent2); }
+  #toast.err  { border-color: var(--danger); color: var(--danger); }
+
+  /* Empty state */
+  .empty { text-align: center; padding: 48px 0; color: var(--muted); font-size: .9rem; }
+
+  /* Spinner */
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .6s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .section-title { font-size: .8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 12px; }
+
+  /* Manual add section */
+  #manualAdd { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 24px; }
+  #manualAdd h3 { font-size: .95rem; margin-bottom: 16px; }
+  .files-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .file-slot { display: flex; flex-direction: column; gap: 5px; }
+  .file-slot label { font-size: .78rem; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎵 Music Sync</h1>
+  <span class="badge" id="pendingBadge" style="display:none"></span>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('library')">已构建列表</div>
+  <div class="tab" onclick="switchTab('pending')">待上传</div>
+  <div class="tab" onclick="switchTab('downloads')">可下载</div>
+</div>
+
+<div class="content">
+
+  <!-- ── 已构建列表 ── -->
+  <div class="panel active" id="panel-library">
+    <p class="section-title">已发布到服务器的音乐</p>
+    <div id="libraryList"><div class="empty">加载中…</div></div>
+  </div>
+
+  <!-- ── 待上传 ── -->
+  <div class="panel" id="panel-pending">
+
+    <!-- 手动新增 -->
+    <div id="manualAdd">
+      <h3>＋ 手动新增歌曲</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>歌名 *</label><input id="ma_name" placeholder="Song Name"></div>
+        <div class="form-group"><label>艺术家 *</label><input id="ma_artist" placeholder="Artist"></div>
+        <div class="form-group"><label>来源 (source) *</label><input id="ma_source" placeholder="e.g. NetEase"></div>
+        <div class="form-group"><label>ID *</label><input id="ma_id" placeholder="唯一标识符"></div>
+        <div class="form-group"><label>封面来源 (coversource) *</label><input id="ma_coversource" placeholder="e.g. NetEase"></div>
+        <div class="form-group"><label>封面 ID (coverid)</label><input id="ma_coverid" placeholder="可选"></div>
+      </div>
+      <div class="files-row">
+        <div class="file-slot">
+          <label>音乐文件 *</label>
+          <label class="file-label" for="ma_music">选择文件</label>
+          <input type="file" id="ma_music" accept=".flac,.ogg,.mp3,.m4a,.aac">
+          <small id="ma_music_name" style="font-size:.75rem;color:var(--muted)"></small>
+        </div>
+        <div class="file-slot">
+          <label>封面图片 *</label>
+          <label class="file-label" for="ma_cover">选择封面</label>
+          <input type="file" id="ma_cover" accept="image/jpeg,image/png">
+          <small id="ma_cover_name" style="font-size:.75rem;color:var(--muted)"></small>
+        </div>
+        <div class="file-slot">
+          <label>服务器 LRC *</label>
+          <label class="file-label" for="ma_lrc_server">选择歌词（服务器）</label>
+          <input type="file" id="ma_lrc_server" accept=".lrc">
+          <small id="ma_lrc_server_name" style="font-size:.75rem;color:var(--muted)"></small>
+        </div>
+        <div class="file-slot">
+          <label>手机 LRC *</label>
+          <label class="file-label" for="ma_lrc_phone">选择歌词（手机）</label>
+          <input type="file" id="ma_lrc_phone" accept=".lrc">
+          <small id="ma_lrc_phone_name" style="font-size:.75rem;color:var(--muted)"></small>
+        </div>
+      </div>
+      <button class="btn-primary" onclick="submitManualAdd()">提交新增</button>
+    </div>
+
+    <p class="section-title">检测到的新增歌曲（等待上传）</p>
+    <div id="pendingList"><div class="empty">加载中…</div></div>
+  </div>
+
+  <!-- ── 可下载 ── -->
+  <div class="panel" id="panel-downloads">
+    <p class="section-title">已处理完成，供手机下载</p>
+    <div id="downloadList"><div class="empty">加载中…</div></div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── 工具 ──────────────────────────────────────
+function showToast(msg, type = 'ok') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show ' + type;
+  setTimeout(() => t.className = '', 3000);
+}
+
+async function apiFetch(url, opts = {}) {
+  const res = await fetch(url, opts);
+  return res.json();
+}
+
+function statusBadge(s) {
+  const labels = { waiting_upload: '等待上传', processing: '处理中', uploading: '上传中', done: '完成', error: '处理失败', upload_failed: '上传失败' };
+  return `<span class="status status-${s}">${labels[s] || s}</span>`;
+}
+
+function pillOk(label, ok) {
+  return `<span class="pill ${ok ? 'pill-ok' : 'pill-no'}">${ok ? '✓' : '✗'} ${label}</span>`;
+}
+
+// ── Tab 切换 ─────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', ['library','pending','downloads'][i] === tab);
+  });
+  document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
+  document.getElementById('panel-' + tab).classList.add('active');
+  if (tab === 'library')   loadLibrary();
+  if (tab === 'pending')   loadPending();
+  if (tab === 'downloads') loadDownloads();
+}
+
+// ── 已构建列表 ───────────────────────────────
+async function loadLibrary() {
+  const el = document.getElementById('libraryList');
+  el.innerHTML = '<div class="empty"><span class="spin"></span>加载中…</div>';
+  const res = await apiFetch('/api/library');
+  if (!res.ok) { el.innerHTML = '<div class="empty">加载失败</div>'; return; }
+  if (!res.data.length) { el.innerHTML = '<div class="empty">暂无已构建音乐</div>'; return; }
+  el.innerHTML = res.data.map(item => `
+    <div class="card">
+      <div class="card-info">
+        <div class="card-title">${item.name}</div>
+        <div class="card-sub">${item.artist}</div>
+        <div class="card-meta">
+          sort: ${item.sort} &nbsp;|&nbsp; ${item.type} &nbsp;|&nbsp; ${item.source} &nbsp;|&nbsp; id: <code style="font-size:.75rem">${item.id}</code>
+          ${item.metadata && item.metadata[0] ? `&nbsp;|&nbsp; ${(item.metadata[0].duration/60).toFixed(2)}min &nbsp;|&nbsp; ${Math.round(item.metadata[0].bitrate/1000)}kbps` : ''}
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── 待上传 ───────────────────────────────────
+async function loadPending() {
+  const el = document.getElementById('pendingList');
+  el.innerHTML = '<div class="empty"><span class="spin"></span>加载中…</div>';
+  const res = await apiFetch('/api/pending');
+  if (!res.ok) { el.innerHTML = '<div class="empty">加载失败</div>'; return; }
+  const items = res.data.filter(i => i.status !== 'done');
+  // 更新 badge
+  const badge = document.getElementById('pendingBadge');
+  if (items.length) { badge.textContent = items.length; badge.style.display = ''; }
+  else badge.style.display = 'none';
+  if (!items.length) { el.innerHTML = '<div class="empty">暂无待处理歌曲</div>'; return; }
+  el.innerHTML = items.map(item => {
+    const f = item.files || {};
+    const canRetry = ['error','upload_failed'].includes(item.status);
+    const isWaiting = item.status === 'waiting_upload';
+    return `
+    <div class="card" id="card-${item.id}">
+      <img class="card-cover"
+        src="/cover_thumb/${item.id}"
+        onerror="this.style.opacity='.2'"
+        alt="cover">
+      <div class="card-info">
+        <div class="card-title">${item.name} ${item.manual ? '<span style="font-size:.7rem;color:var(--muted)">[手动]</span>' : ''}</div>
+        <div class="card-sub">${item.artist} &nbsp;·&nbsp; sort: ${item.sort} &nbsp;·&nbsp; ${item.source}</div>
+        <div class="card-meta" style="margin-top:4px">
+          <code style="font-size:.72rem;color:var(--muted);user-select:all">${item.id}</code>
+        </div>
+        <div class="card-meta" style="margin-top:6px">
+          ${statusBadge(item.status)}
+          &nbsp;
+          ${pillOk('Cover', f.cover)}
+          ${pillOk('音乐', f.music)}
+          ${pillOk('LRC服务器', f.lrc_server)}
+          ${pillOk('LRC手机', f.lrc_phone)}
+          ${item.music_ext ? `<span class="pill" style="background:#222;color:var(--muted)">.${item.music_ext}</span>` : ''}
+        </div>
+        ${isWaiting ? `
+        <div class="upload-row">
+          ${!f.music ? `
+            <label class="file-label" for="music_${item.id}">上传音乐</label>
+            <input type="file" id="music_${item.id}" accept=".flac,.ogg,.mp3,.m4a,.aac"
+              onchange="uploadFile('${item.id}','music',this)">` : ''}
+          ${!f.lrc_server ? `
+            <label class="file-label" for="lrc_s_${item.id}">上传 LRC（服务器）</label>
+            <input type="file" id="lrc_s_${item.id}" accept=".lrc"
+              onchange="uploadFile('${item.id}','lrc_server',this)">` : ''}
+          ${!f.lrc_phone ? `
+            <label class="file-label" for="lrc_p_${item.id}">上传 LRC（手机）</label>
+            <input type="file" id="lrc_p_${item.id}" accept=".lrc"
+              onchange="uploadFile('${item.id}','lrc_phone',this)">` : ''}
+          ${!f.cover ? `
+            <label class="file-label" for="cover_${item.id}">上传封面</label>
+            <input type="file" id="cover_${item.id}" accept="image/*"
+              onchange="uploadFile('${item.id}','cover',this)">` : ''}
+        </div>` : ''}
+      </div>
+      <div class="card-actions">
+        ${canRetry ? `<button class="btn-warn" onclick="retrySong('${item.id}')">重试</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function uploadFile(songId, type, input) {
+  if (!input.files[0]) return;
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  showToast(`上传 ${type} 中…`);
+  const res = await apiFetch(`/api/pending/${songId}/upload/${type}`, { method: 'POST', body: fd });
+  showToast(res.message || (res.ok ? '上传成功' : res.error), res.ok ? 'ok' : 'err');
+  setTimeout(loadPending, 800);
+}
+
+async function retrySong(songId) {
+  const res = await apiFetch(`/api/pending/${songId}/retry`, { method: 'POST' });
+  showToast(res.message || (res.ok ? '已重试' : res.error), res.ok ? 'ok' : 'err');
+  setTimeout(loadPending, 1000);
+}
+
+// 文件名预览
+['music','cover','lrc_server','lrc_phone'].forEach(t => {
+  document.getElementById(`ma_${t}`)?.addEventListener('change', function() {
+    document.getElementById(`ma_${t}_name`).textContent = this.files[0]?.name || '';
+  });
+});
+
+// ── 手动新增 ─────────────────────────────────
+async function submitManualAdd() {
+  const get = id => document.getElementById(id).value.trim();
+  const required = ['ma_name','ma_artist','ma_source','ma_id','ma_coversource'];
+  for (const id of required) {
+    if (!get(id)) { showToast('请填写所有必填字段', 'err'); return; }
+  }
+  const fd = new FormData();
+  fd.append('name',        get('ma_name'));
+  fd.append('artist',      get('ma_artist'));
+  fd.append('source',      get('ma_source'));
+  fd.append('id',          get('ma_id'));
+  fd.append('coversource', get('ma_coversource'));
+  fd.append('coverid',     get('ma_coverid'));
+  const musicFile      = document.getElementById('ma_music').files[0];
+  const coverFile      = document.getElementById('ma_cover').files[0];
+  const lrcServerFile  = document.getElementById('ma_lrc_server').files[0];
+  const lrcPhoneFile   = document.getElementById('ma_lrc_phone').files[0];
+  if (musicFile)     fd.append('music',      musicFile);
+  if (coverFile)     fd.append('cover',      coverFile);
+  if (lrcServerFile) fd.append('lrc_server', lrcServerFile);
+  if (lrcPhoneFile)  fd.append('lrc_phone',  lrcPhoneFile);
+
+  showToast('提交中…');
+  const res = await apiFetch('/api/manual-add', { method: 'POST', body: fd });
+  showToast(res.message || (res.ok ? '新增成功' : res.error), res.ok ? 'ok' : 'err');
+  if (res.ok) {
+    ['ma_name','ma_artist','ma_source','ma_id','ma_coversource','ma_coverid'].forEach(id => document.getElementById(id).value = '');
+    ['ma_music','ma_cover','ma_lrc_server','ma_lrc_phone'].forEach(id => { document.getElementById(id).value = ''; });
+    ['ma_music_name','ma_cover_name','ma_lrc_server_name','ma_lrc_phone_name'].forEach(id => document.getElementById(id).textContent = '');
+    setTimeout(loadPending, 500);
+  }
+}
+
+// ── 可下载 ───────────────────────────────────
+async function loadDownloads() {
+  const el = document.getElementById('downloadList');
+  el.innerHTML = '<div class="empty"><span class="spin"></span>加载中…</div>';
+  const res = await apiFetch('/api/downloads');
+  if (!res.ok) { el.innerHTML = '<div class="empty">加载失败</div>'; return; }
+  if (!res.data.length) { el.innerHTML = '<div class="empty">暂无可下载文件</div>'; return; }
+  el.innerHTML = res.data.map(item => `
+    <div class="card" id="dl-${item.id}">
+      <div class="card-info">
+        <div class="card-title">${item.name}</div>
+        <div class="card-sub">${item.artist}</div>
+        <div class="card-meta">id: <code style="font-size:.75rem">${item.id}</code></div>
+      </div>
+      <div class="card-actions">
+        ${item.music_url ? `<a href="${item.music_url}" download><button class="btn-primary">⬇ 音乐${item.music_ext ? ' (.'+item.music_ext+')' : ''}</button></a>` : ''}
+        ${item.lrc_url   ? `<a href="${item.lrc_url}"   download><button class="btn-ghost">⬇ LRC</button></a>` : ''}
+        ${item.cover_url ? `<a href="${item.cover_url}" download><button class="btn-ghost">⬇ 封面</button></a>` : ''}
+        <button class="btn-danger" onclick="deleteDownload('${item.id}','${item.name}')">🗑 删除文件</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function deleteDownload(songId, name) {
+  if (!confirm(`确认删除 "${name}" 的本地文件？（服务器文件不受影响）`)) return;
+  const res = await apiFetch(`/api/downloads/${songId}/delete`, { method: 'DELETE' });
+  showToast(res.message || (res.ok ? '已删除' : res.error), res.ok ? 'ok' : 'err');
+  if (res.ok) document.getElementById('dl-' + songId)?.remove();
+}
+
+// ── 初始化 ───────────────────────────────────
+loadLibrary();
+// 每60秒刷新当前面板
+setInterval(() => {
+  if (document.getElementById('panel-pending').classList.contains('active'))   loadPending();
+  if (document.getElementById('panel-downloads').classList.contains('active')) loadDownloads();
+}, 60000);
+</script>
+</body>
+</html>
