@@ -68,7 +68,7 @@ WEBHOOK_TAGS = "音乐同步"
 POLL_INTERVAL_SECONDS = 3600   # 1 小时
 
 # ─────────────────────────────────────────────
-# ffmpeg 压缩配置（方案 B：内置 aac 编码器）
+# ffmpeg 压缩配置
 # ─────────────────────────────────────────────
 
 # ffmpeg 可执行文件路径（若在 PATH 中直接写 "ffmpeg"）
@@ -77,6 +77,11 @@ FFMPEG_BIN = "ffmpeg"
 # 输出采样率
 FFMPEG_SAMPLE_RATE = 44100
 
+# 方案 A：libfdk_aac 编码器
+# fdk_aac VBR 质量（1-5，4 即原始需求 VBR 4）
+FFMPEG_FDK_VBR = 4
+
+# 方案 B：内置 aac 编码器
 # aac 编码质量（-q:a，近似 FDK VBR 4；范围 0.1-2，值越小质量越高）
 FFMPEG_AAC_QUALITY = 1.4
 

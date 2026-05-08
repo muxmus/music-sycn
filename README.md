@@ -50,7 +50,57 @@ pip install -r requirements.txt
 - `WEBDAV_USERNAME` / `WEBDAV_PASSWORD` — WebDAV 认证
 - `WEB_BASE_URL` — 服务器公网地址（用于生成手机下载链接），如 `http://your-server-ip:5600`
 
-其他配置按需调整（Webhook URL）。
+其他配置按需调整（Webhook URL，aac编码器）。
+
+默认使用ffmpeg内置aac编码器，若要改为fdk_aac（质量更高），需安装带fdk_aac的ffmpeg，并修改`ompress_to_m4a`函数，如下：
+```bash
+# 添加 deb-multimedia 源
+echo "deb https://www.deb-multimedia.org bookworm main non-free" | sudo tee /etc/apt/sources.list.d/deb-multimedia.list
+
+# 安装密钥
+sudo apt-get update -oAcquire::AllowInsecureRepositories=true
+sudo apt-get install -y --allow-unauthenticated deb-multimedia-keyring
+
+# 安装带 fdk_aac 的 ffmpeg（会替换系统自带的）
+sudo apt-get update
+sudo apt-get install -y ffmpeg
+```
+```python
+def compress_to_m4a(src_path: str, dst_path: str) -> bool:
+    """
+    使用 libfdk_aac 将音频压缩为 m4a。
+    格式: AAC (FDK), VBR 4, 重采样 44100 Hz。
+    """
+    cmd = [
+        config.FFMPEG_BIN,
+        "-y",
+        "-i", src_path,
+        "-vn",
+        "-c:a", "libfdk_aac",
+        "-vbr", str(config.FFMPEG_FDK_VBR),
+        "-ar", str(config.FFMPEG_SAMPLE_RATE),
+        dst_path,
+    ]
+    logger.info(f"压缩 m4a：{' '.join(cmd)}")
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=600,
+        )
+        if result.returncode != 0:
+            logger.error(f"ffmpeg 失败：{result.stderr.decode(errors='replace')}")
+            return False
+        logger.info(f"m4a 压缩成功：{dst_path}")
+        return True
+    except subprocess.TimeoutExpired:
+        logger.error("ffmpeg 超时")
+        return False
+    except Exception as e:
+        logger.error(f"ffmpeg 异常：{e}")
+        return False
+```
 
 ## 启动
 
