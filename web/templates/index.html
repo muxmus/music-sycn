@@ -236,36 +236,97 @@ async function loadLibrary() {
 }
 
 // ── 待上传 ───────────────────────────────────
+// 每首歌已选择的文件暂存（不随 loadPending 刷新丢失）
+const _selected = {};  // { songId: { music: File, lrc_server: File, lrc_phone: File, cover: File } }
+
+function onFileSelect(songId, type, input) {
+  if (!input.files[0]) return;
+  if (!_selected[songId]) _selected[songId] = {};
+  _selected[songId][type] = input.files[0];
+  // 显示文件名
+  const nameEl = document.getElementById(`fname_${type}_${songId}`);
+  if (nameEl) nameEl.textContent = input.files[0].name;
+  // 显示上传按钮
+  const btn = document.getElementById(`uploadBtn_${songId}`);
+  if (btn) btn.style.display = '';
+}
+
+async function uploadSelected(songId) {
+  const files = _selected[songId];
+  if (!files || !Object.keys(files).length) return;
+
+  const btn = document.getElementById(`uploadBtn_${songId}`);
+  if (btn) { btn.disabled = true; btn.textContent = '上传中…'; }
+
+  for (const [type, file] of Object.entries(files)) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await apiFetch(`/api/pending/${songId}/upload/${type}`, { method: 'POST', body: fd });
+    if (res.ok) {
+      delete _selected[songId][type];
+      // 清除对应 input 与文件名显示
+      const inp = document.getElementById(`inp_${type}_${songId}`);
+      if (inp) inp.value = '';
+      const nameEl = document.getElementById(`fname_${type}_${songId}`);
+      if (nameEl) nameEl.textContent = '';
+    } else {
+      showToast(`${type} 上传失败：${res.error}`, 'err');
+    }
+  }
+
+  if (btn) { btn.disabled = false; btn.textContent = '上传'; }
+  // 若所有文件都已上传成功，隐藏按钮
+  if (!Object.keys(_selected[songId] || {}).length) {
+    if (btn) btn.style.display = 'none';
+  }
+  setTimeout(loadPending, 600);
+}
+
 async function loadPending() {
   const el = document.getElementById('pendingList');
   el.innerHTML = '<div class="empty"><span class="spin"></span>加载中…</div>';
   const res = await apiFetch('/api/pending');
   if (!res.ok) { el.innerHTML = '<div class="empty">加载失败</div>'; return; }
   const items = res.data.filter(i => i.status !== 'done');
-  // 更新 badge
   const badge = document.getElementById('pendingBadge');
   if (items.length) { badge.textContent = items.length; badge.style.display = ''; }
   else badge.style.display = 'none';
   if (!items.length) { el.innerHTML = '<div class="empty">暂无待处理歌曲</div>'; return; }
+
   el.innerHTML = items.map(item => {
     const f = item.files || {};
     const canRetry = ['error','upload_failed'].includes(item.status);
     const isWaiting = item.status === 'waiting_upload';
+
+    // 为每个缺失的文件生成：选择按钮 + 文件名显示
+    const fileSlot = (type, label, accept) => {
+      if (f[type]) return '';  // 已上传，不显示
+      const cur = _selected[item.id]?.[type];
+      return `
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+          <label class="file-label" for="inp_${type}_${item.id}" style="flex-shrink:0">${label}</label>
+          <input type="file" id="inp_${type}_${item.id}" accept="${accept}"
+            onchange="onFileSelect('${item.id}','${type}',this)" style="display:none">
+          <span id="fname_${type}_${item.id}"
+            style="font-size:.78rem;color:${cur ? 'var(--accent2)' : 'var(--muted)'};word-break:break-all">
+            ${cur ? cur.name : '未选择'}
+          </span>
+        </div>`;
+    };
+
+    const hasSelected = Object.keys(_selected[item.id] || {}).length > 0;
+
     return `
     <div class="card" id="card-${item.id}">
-      <img class="card-cover"
-        src="/cover_thumb/${item.id}"
-        onerror="this.style.opacity='.2'"
-        alt="cover">
-      <div class="card-info">
-        <div class="card-title">${item.name} ${item.manual ? '<span style="font-size:.7rem;color:var(--muted)">[手动]</span>' : ''}</div>
+      <img class="card-cover" src="/cover_thumb/${item.id}" onerror="this.style.opacity='.2'" alt="cover">
+      <div class="card-info" style="flex:1;min-width:0">
+        <div class="card-title">${item.name}${item.manual ? ' <span style="font-size:.7rem;color:var(--muted)">[手动]</span>' : ''}</div>
         <div class="card-sub">${item.artist} &nbsp;·&nbsp; sort: ${item.sort} &nbsp;·&nbsp; ${item.source}</div>
         <div class="card-meta" style="margin-top:4px">
           <code style="font-size:.72rem;color:var(--muted);user-select:all">${item.id}</code>
         </div>
         <div class="card-meta" style="margin-top:6px">
-          ${statusBadge(item.status)}
-          &nbsp;
+          ${statusBadge(item.status)}&nbsp;
           ${pillOk('Cover', f.cover)}
           ${pillOk('音乐', f.music)}
           ${pillOk('LRC服务器', f.lrc_server)}
@@ -273,40 +334,22 @@ async function loadPending() {
           ${item.music_ext ? `<span class="pill" style="background:#222;color:var(--muted)">.${item.music_ext}</span>` : ''}
         </div>
         ${isWaiting ? `
-        <div class="upload-row">
-          ${!f.music ? `
-            <label class="file-label" for="music_${item.id}">上传音乐</label>
-            <input type="file" id="music_${item.id}" accept=".flac,.ogg,.mp3,.m4a,.aac"
-              onchange="uploadFile('${item.id}','music',this)">` : ''}
-          ${!f.lrc_server ? `
-            <label class="file-label" for="lrc_s_${item.id}">上传 LRC（服务器）</label>
-            <input type="file" id="lrc_s_${item.id}" accept=".lrc"
-              onchange="uploadFile('${item.id}','lrc_server',this)">` : ''}
-          ${!f.lrc_phone ? `
-            <label class="file-label" for="lrc_p_${item.id}">上传 LRC（手机）</label>
-            <input type="file" id="lrc_p_${item.id}" accept=".lrc"
-              onchange="uploadFile('${item.id}','lrc_phone',this)">` : ''}
-          ${!f.cover ? `
-            <label class="file-label" for="cover_${item.id}">上传封面</label>
-            <input type="file" id="cover_${item.id}" accept="image/*"
-              onchange="uploadFile('${item.id}','cover',this)">` : ''}
-        </div>` : ''}
+          ${fileSlot('music',      '选择音乐',       '.flac,.ogg,.mp3,.m4a,.aac')}
+          ${fileSlot('lrc_server', '选择 LRC（服务器）', '.lrc')}
+          ${fileSlot('lrc_phone',  '选择 LRC（手机）',   '.lrc')}
+          ${fileSlot('cover',      '选择封面',       'image/*')}
+          <div style="margin-top:10px">
+            <button id="uploadBtn_${item.id}" class="btn-primary"
+              style="${hasSelected ? '' : 'display:none'}"
+              onclick="uploadSelected('${item.id}')">上传</button>
+          </div>
+        ` : ''}
       </div>
       <div class="card-actions">
         ${canRetry ? `<button class="btn-warn" onclick="retrySong('${item.id}')">重试</button>` : ''}
       </div>
     </div>`;
   }).join('');
-}
-
-async function uploadFile(songId, type, input) {
-  if (!input.files[0]) return;
-  const fd = new FormData();
-  fd.append('file', input.files[0]);
-  showToast(`上传 ${type} 中…`);
-  const res = await apiFetch(`/api/pending/${songId}/upload/${type}`, { method: 'POST', body: fd });
-  showToast(res.message || (res.ok ? '上传成功' : res.error), res.ok ? 'ok' : 'err');
-  setTimeout(loadPending, 800);
 }
 
 async function retrySong(songId) {

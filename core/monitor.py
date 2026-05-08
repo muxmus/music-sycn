@@ -189,10 +189,11 @@ def run_check() -> None:
             },
             "music_ext":   None,
             "manual":      False,
+            "notified":    False,   # 待上传通知是否已发送
         }
         pending_items.append(pending_item)
 
-    # 写入 state.json
+    # 写入 state.json（add_pending_items 自动跳过已存在的 id）
     state = json_manager.add_pending_items(state, pending_items)
     json_manager.save_state(state)
 
@@ -203,15 +204,29 @@ def run_check() -> None:
         else:
             logger.warning(f"歌曲 {item['name']} 没有封面 ID，跳过封面下载")
 
-    # 5. Webhook 通知
-    song_list_md = "\n".join(
-        f"- **{s['name']}** — {s['artist']}" for s in pending_items
-    )
-    notifier.send(
-        title=f"🎵 QQ 音乐新增 {total_new} 首歌曲",
-        desp=f"请上传音乐文件和歌词：\n\n{song_list_md}",
-        tags=config.WEBHOOK_TAGS,
-        short=f"新增 {total_new} 首：{pending_items[0]['name']} 等",
-    )
+    # 5. Webhook 通知（只通知从未通知过的歌曲）
+    # 重新读取 state，过滤出 notified=False 的条目（即本次真正新增的）
+    state = json_manager.load_state()
+    to_notify = [
+        i for i in state.get("pending", [])
+        if not i.get("notified", False)
+        and i.get("source") == "QQMusic"
+    ]
+
+    if to_notify:
+        song_list_md = "\n".join(
+            f"- **{s['name']}** — {s['artist']}" for s in to_notify
+        )
+        notifier.send(
+            title=f"🎵 QQ 音乐新增 {len(to_notify)} 首歌曲",
+            desp=f"请上传音乐文件和歌词：\n\n{song_list_md}",
+            tags=config.WEBHOOK_TAGS,
+            short=f"新增 {len(to_notify)} 首：{to_notify[0]['name']} 等",
+        )
+        # 标记已通知
+        for item in state.get("pending", []):
+            if not item.get("notified", False):
+                item["notified"] = True
+        json_manager.save_state(state)
 
     logger.info("本次检测完成")
